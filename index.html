@@ -1,0 +1,1973 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Simulador ATC-20 Profesional: Inspección Interna</title>
+    <!-- Tailwind CSS para UI Premium -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+        /* Punto de mira central */
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.8);
+            border: 1px solid rgba(0, 0, 0, 0.6);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+            transition: all 0.2s ease;
+        }
+        #crosshair.active {
+            width: 18px;
+            height: 18px;
+            background: rgba(239, 68, 68, 0.9);
+            border-color: #ffffff;
+            box-shadow: 0 0 8px rgba(239, 68, 68, 0.8);
+        }
+        /* Joystick Virtual */
+        .joystick-zone {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            width: 110px;
+            height: 110px;
+            background: rgba(15, 23, 42, 0.6);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            border-radius: 50%;
+            touch-action: none;
+            z-index: 30;
+            display: none;
+        }
+        .joystick-handle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 45px;
+            height: 45px;
+            background: rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-white select-none">
+
+    <div id="canvas-container"></div>
+    <div id="crosshair"></div>
+
+    <!-- HUD Superior e Indicador de Controles Especiales -->
+    <div class="absolute top-4 left-4 right-4 flex flex-wrap gap-3 justify-between items-start pointer-events-none z-20">
+        <!-- Rol de Operación y Linterna/Sonido -->
+        <div class="flex flex-col gap-2 pointer-events-auto">
+            <div class="bg-slate-950/85 backdrop-blur-md px-4 py-2 rounded-lg border border-red-500/40 shadow-xl flex items-center gap-3">
+                <span class="text-2xl animate-pulse">👷‍♂️</span>
+                <div>
+                    <h1 class="text-sm font-extrabold uppercase tracking-widest text-red-500">Evaluación Interna ATC-20</h1>
+                    <p class="text-[11px] text-slate-400">Protección Civil • Sector Falcón</p>
+                </div>
+            </div>
+            
+            <!-- Botones Rápidos de Linterna y Audio en HUD -->
+            <div class="flex gap-2">
+                <button id="hud-flashlight-btn" class="bg-slate-900/90 border border-slate-700/60 hover:bg-slate-800 active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow">
+                    <span id="flashlight-icon">🔦</span> <span id="flashlight-text">Linterna: OFF</span>
+                </button>
+                <button id="hud-audio-btn" class="bg-slate-900/90 border border-slate-700/60 hover:bg-slate-800 active:scale-95 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow">
+                    <span id="audio-icon">🔇</span> <span id="audio-text">Audio: OFF</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="bg-slate-950/85 backdrop-blur-md px-5 py-2.5 rounded-lg border border-slate-700 shadow-xl text-center pointer-events-auto">
+            <div class="text-[10px] text-slate-400 uppercase font-bold tracking-widest">Zonas Catalogadas</div>
+            <div class="text-2xl font-black text-white" id="inspected-ratio">0 / 6</div>
+            <div class="w-32 bg-slate-800 h-1.5 rounded-full mt-1.5 overflow-hidden">
+                <div class="bg-gradient-to-r from-emerald-500 via-amber-500 to-red-500 h-full transition-all duration-500" id="progress-bar" style="width: 0%"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Minimapa HUD en Esquina Superior Derecha -->
+    <div class="absolute top-4 right-4 bg-slate-950/90 backdrop-blur-md p-3 rounded-xl border border-slate-800 shadow-2xl z-20 pointer-events-auto flex flex-col items-center gap-2">
+        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Plano y Ruta de Manzana</span>
+        <canvas id="minimap-canvas" width="130" height="130" class="bg-slate-900 rounded-lg border border-slate-800 shadow-inner"></canvas>
+        <span class="text-[8px] text-slate-400 max-w-[130px] text-center leading-normal">Línea Amarilla: Ruta recomendada de análisis</span>
+    </div>
+
+    <!-- Panel Lateral de Manzana Urbana -->
+    <div class="absolute top-28 left-4 w-72 bg-slate-950/85 backdrop-blur-md p-4 rounded-xl border border-slate-800 shadow-2xl z-20 max-h-[55vh] overflow-y-auto flex flex-col gap-3">
+        <h2 class="text-xs font-bold uppercase text-slate-300 tracking-wider flex items-center justify-between border-b border-slate-800 pb-2">
+            <span>Exploración de Estructuras</span>
+            <span class="text-[9px] bg-red-950/50 text-red-400 border border-red-500/30 px-2 py-0.5 rounded font-extrabold">Alerta Sísmica</span>
+        </h2>
+        <p class="text-[10px] text-slate-400 leading-normal">
+            ⚠️ <em>Ingrese a las estructuras marcadas. Busque el punto de daño interno o fachada principal para poder efectuar el diagnóstico.</em>
+        </p>
+
+        <!-- Banner permanente de Formulario KoboToolbox -->
+        <div class="bg-amber-950/60 border border-amber-500/30 p-2.5 rounded-lg flex flex-col gap-1.5">
+            <span class="text-[9px] font-extrabold text-amber-400 uppercase tracking-widest">📝 REQUISITO OBLIGATORIO KOBO</span>
+            <span class="text-[9px] text-slate-300 leading-normal">Cada dotación debe reportar los datos en el sistema central:</span>
+            <a href="https://ee.kobotoolbox.org/x/CgGDtjjz" target="_blank" rel="noopener noreferrer" class="bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 text-[10px] font-black py-1 px-2 rounded text-center transition flex items-center justify-center gap-1 shadow-md">
+                <span>Completar Ficha Kobo</span> 🔗
+            </a>
+        </div>
+
+        <div id="building-list" class="flex flex-col gap-2">
+            <!-- Los edificios se inyectarán dinámicamente aquí -->
+        </div>
+    </div>
+
+    <div id="interaction-prompt" class="absolute bottom-1/4 left-1/2 -translate-x-1/2 bg-slate-950/95 border-2 border-red-500 text-white px-6 py-3.5 rounded-xl shadow-2xl pointer-events-none hidden flex-col items-center gap-1.5 animate-pulse z-20">
+        <span class="text-[10px] text-red-400 uppercase tracking-widest font-black">Punto de Evaluación Localizado</span>
+        <div class="flex items-center gap-2">
+            <span class="bg-red-600 text-white font-black px-2.5 py-1 rounded-lg text-sm border border-red-400 shadow" id="interaction-key">E</span>
+            <span class="font-bold text-sm" id="interaction-text">Examinar Daño</span>
+        </div>
+    </div>
+
+    <!-- Controles Móviles -->
+    <div id="mobile-controls" class="absolute inset-0 pointer-events-none z-30 hidden">
+        <div id="joystick" class="joystick-zone pointer-events-auto">
+            <div id="joystick-handle" class="joystick-handle"></div>
+        </div>
+        <button id="mobile-action-btn" class="absolute bottom-6 right-6 w-16 h-16 bg-red-600 hover:bg-red-700 active:scale-95 text-white font-extrabold rounded-full shadow-2xl flex items-center justify-center text-lg border-2 border-red-400 pointer-events-auto transition-transform">
+            <span>E</span>
+        </button>
+        <!-- Flashlight / Linterna Móvil Extra -->
+        <button id="mobile-flashlight-btn" class="absolute bottom-24 right-6 w-12 h-12 bg-slate-900 border border-slate-700 text-white rounded-full shadow-xl flex items-center justify-center pointer-events-auto">
+            <span>🔦</span>
+        </button>
+        <div id="mobile-touchpad" class="absolute top-24 right-0 bottom-0 left-1/2 pointer-events-auto opacity-0" style="touch-action: none;"></div>
+    </div>
+
+    <!-- MODAL 1: Introducción y Activación de Audio -->
+    <div id="intro-modal" class="absolute inset-0 bg-slate-950/95 backdrop-blur-lg flex items-center justify-center p-4 z-50">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-8 shadow-2xl relative overflow-hidden flex flex-col gap-5">
+            <div class="absolute -top-10 -right-10 w-40 h-40 bg-red-500/10 rounded-full blur-3xl"></div>
+            <div class="text-center">
+                <span class="text-5xl">👷‍♂️🏚️  🔦</span>
+                <h2 class="text-2xl font-black uppercase text-red-500 tracking-widest mt-4">Simulador de Ingeniería Forense</h2>
+                <p class="text-xs text-slate-400 mt-1">Evaluación de Estructuras bajo Norma ATC-20 • Falcón, Venezuela</p>
+            </div>
+            
+            <div class="bg-slate-950/80 p-4 rounded-xl border border-slate-800 text-slate-300 text-xs leading-relaxed flex flex-col gap-2.5">
+                <p>
+                    <strong>NUEVO PROTOCOLO DE CAMPO:</strong> Las edificaciones han sido desestabilizadas por el sismo. Para una inspección fidedigna, <strong>debe ingresar físicamente al interior</strong> de los edificios transitables para ubicar e inspeccionar los elementos de carga comprometidos (columnas agrietadas con cabillas expuestas, vigas flectadas, etc.).
+                </p>
+                <div class="grid grid-cols-3 gap-3 text-center font-bold text-[10px]">
+                    <div class="p-2 bg-emerald-950/40 border border-emerald-500/30 rounded-lg text-emerald-400">
+                        🟢 VERDE<br><span class="font-normal text-slate-400">Uso Inmediato</span>
+                    </div>
+                    <div class="p-2 bg-amber-950/40 border border-amber-500/30 rounded-lg text-amber-400">
+                        🟡 AMARILLO<br><span class="font-normal text-slate-400">Acceso Restringido</span>
+                    </div>
+                    <div class="p-2 bg-red-950/40 border border-red-500/30 rounded-lg text-red-400">
+                        🔴 ROJO<br><span class="font-normal text-slate-400">Peligro / Inseguro</span>
+                    </div>
+                </div>
+                <p class="text-amber-400 font-bold flex items-center gap-1.5">
+                    <span>🔦</span> CONSEJO: Presione la tecla [ F ] o use el botón de la linterna cuando ingrese a los oscuros vestíbulos y aulas colapsadas.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-slate-400">
+                <div class="border border-slate-800 p-2.5 rounded-lg bg-slate-950/30">
+                    <span class="font-bold text-slate-200 block mb-1">🎮 Teclado y Ratón (PC)</span>
+                    <ul class="space-y-0.5">
+                        <li>Moverse: <strong class="text-white">W, A, S, D</strong> o <strong class="text-white">Flechas del Teclado</strong></li>
+                        <li>Girar cámara: <strong class="text-white">Mover ratón</strong> o <strong class="text-white">Arrastrar con clic</strong></li>
+                        <li>Linterna: <strong class="text-white">[ F ]</strong> • Interactuar: <strong class="text-white">[ E ]</strong></li>
+                        <li>Auto-caminar / Ir a objetivo: <strong class="text-white">Clic en la lista lateral</strong> o <strong class="text-white">Doble Clic</strong> en el asfalto</li>
+                    </ul>
+                </div>
+                <div class="border border-slate-800 p-2.5 rounded-lg bg-slate-950/30">
+                    <span class="font-bold text-slate-200 block mb-1">📱 Pantalla Táctil (Móviles)</span>
+                    <ul class="space-y-0.5">
+                        <li>Desplazarse: <strong class="text-white">Joystick Virtual Izquierdo</strong></li>
+                        <li>Girar cámara: <strong class="text-white">Deslizar lado Derecho</strong></li>
+                        <li>Linterna: <strong class="text-white">Icono Linterna 🔦</strong></li>
+                        <li>Inspeccionar: <strong class="text-white">Presionar [ E ]</strong></li>
+                        <li>Navegar rápido: <strong class="text-white">Tocar edificios en lista lateral</strong></li>
+                    </ul>
+                </div>
+            </div>
+
+            <button id="start-btn" class="w-full bg-red-600 hover:bg-red-700 text-white font-extrabold py-3 px-6 rounded-xl text-sm tracking-widest uppercase shadow-2xl transition-all active:scale-[0.98]">
+                Iniciar Inspección Inmersiva
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Formulario ATC-20 (HUD Overlay) -->
+    <div id="inspection-modal" class="absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-40 hidden">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col">
+            <div class="bg-slate-950 p-5 border-b border-slate-800 flex justify-between items-center sticky top-0 z-10">
+                <div class="flex items-center gap-3">
+                    <span class="text-2xl" id="inspect-icon">🏢</span>
+                    <div>
+                        <h3 class="text-base font-black uppercase text-slate-100" id="inspect-title">Evaluando Punto de Daño</h3>
+                        <p class="text-xs text-slate-400" id="inspect-subtitle">Ingeniería Forense Post-Sismo</p>
+                    </div>
+                </div>
+                <button id="close-modal-btn" class="text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg p-2 transition">✕</button>
+            </div>
+
+            <!-- Recordatorio KoboToolbox dentro de la ficha de inspección -->
+            <div class="px-6 pt-5">
+                <div class="bg-amber-950/50 border border-amber-500/30 p-3 rounded-xl text-xs flex justify-between items-center gap-3 shadow-inner">
+                    <div class="flex flex-col gap-0.5">
+                        <span class="font-bold text-amber-400 uppercase tracking-wider text-[10px]">📝 FORMULARIO KOBO OBLIGATORIO</span>
+                        <span class="text-[10px] text-slate-300">Cada equipo de inspección de Protección Civil debe complementar la ficha en KoboToolbox para registrar el censo centralizado.</span>
+                    </div>
+                    <a href="https://ee.kobotoolbox.org/x/CgGDtjjz" target="_blank" rel="noopener noreferrer" class="bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 font-black px-3 py-1.5 rounded-lg text-[10px] tracking-wide transition flex-shrink-0 flex items-center gap-1 shadow">
+                        <span>Llenar Kobo</span> 🔗
+                    </a>
+                </div>
+            </div>
+
+            <form id="atc20-form" class="p-6 flex flex-col gap-5 text-xs text-slate-300">
+                <!-- Daño Estructural Externo -->
+                <div class="flex flex-col gap-2.5">
+                    <h4 class="text-[10px] font-extrabold text-red-500 uppercase tracking-widest border-l-2 border-red-500 pl-2">1. Daño Crítico Estructural</h4>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="flex flex-col gap-1">
+                            <label class="font-semibold text-[11px]">¿Colapso Estructural local/total?</label>
+                            <div class="flex gap-2">
+                                <label class="flex-1 bg-slate-950 p-1.5 rounded border border-slate-800 flex items-center justify-center gap-2 cursor-pointer hover:border-slate-700"><input type="radio" name="colapso" value="si" class="accent-red-500" required> Sí</label>
+                                <label class="flex-1 bg-slate-950 p-1.5 rounded border border-slate-800 flex items-center justify-center gap-2 cursor-pointer hover:border-slate-700"><input type="radio" name="colapso" value="no" class="accent-red-500" checked> No</label>
+                            </div>
+                        </div>
+                        <div class="flex flex-col gap-1">
+                            <label class="font-semibold text-[11px]">¿Desplome / Inclinación visible?</label>
+                            <div class="flex gap-2">
+                                <label class="flex-1 bg-slate-950 p-1.5 rounded border border-slate-800 flex items-center justify-center gap-2 cursor-pointer hover:border-slate-700"><input type="radio" name="inclinacion" value="si" class="accent-red-500"> Sí</label>
+                                <label class="flex-1 bg-slate-950 p-1.5 rounded border border-slate-800 flex items-center justify-center gap-2 cursor-pointer hover:border-slate-700"><input type="radio" name="inclinacion" value="no" class="accent-red-500" checked> No</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-3">
+                    <h4 class="text-[10px] font-extrabold text-red-500 uppercase tracking-widest border-l-2 border-red-500 pl-2">2. Porcentajes de Pérdida Mecánica</h4>
+                    <div class="flex flex-col gap-1.5">
+                        <div class="flex justify-between font-semibold"><span class="text-slate-400">Daño en Columnas Portantes</span><span class="text-red-400" id="val-columnas">0%</span></div>
+                        <input type="range" name="danio_columnas" min="0" max="100" value="0" class="w-full accent-red-500 h-1.5 bg-slate-950 rounded cursor-pointer" oninput="document.getElementById('val-columnas').innerText = this.value + '%'">
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                        <div class="flex justify-between font-semibold"><span class="text-slate-400">Daño en Vigas Principales</span><span class="text-red-400" id="val-vigas">0%</span></div>
+                        <input type="range" name="danio_vigas" min="0" max="100" value="0" class="w-full accent-red-500 h-1.5 bg-slate-950 rounded cursor-pointer" oninput="document.getElementById('val-vigas').innerText = this.value + '%'">
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                        <div class="flex justify-between font-semibold"><span class="text-slate-400">Fisuración en Mampostería</span><span class="text-red-400" id="val-mamposteria">0%</span></div>
+                        <input type="range" name="danio_mamposteria" min="0" max="100" value="0" class="w-full accent-red-500 h-1.5 bg-slate-950 rounded cursor-pointer" oninput="document.getElementById('val-mamposteria').innerText = this.value + '%'">
+                    </div>
+                </div>
+
+                <!-- Riesgos adicionales -->
+                <div class="flex flex-col gap-1.5">
+                    <h4 class="text-[10px] font-extrabold text-red-500 uppercase tracking-widest border-l-2 border-red-500 pl-2">3. Riesgo de Campo Secundario</h4>
+                    <label class="text-[11px] text-slate-400">¿Hay fugas activas de gas, cables de alta tensión caídos u otros riesgos externos inminentes?</label>
+                    <div class="flex gap-2">
+                        <label class="flex-1 bg-slate-950 p-1.5 rounded border border-slate-800 flex items-center justify-center gap-2 cursor-pointer hover:border-slate-700"><input type="radio" name="riesgo_severo" value="si" class="accent-red-500"> Sí (Grave)</label>
+                        <label class="flex-1 bg-slate-950 p-1.5 rounded border border-slate-800 flex items-center justify-center gap-2 cursor-pointer hover:border-slate-700"><input type="radio" name="riesgo_severo" value="no" class="accent-red-500" checked> No</label>
+                    </div>
+                </div>
+
+                <!-- Campo de notas -->
+                <div class="flex flex-col gap-1">
+                    <h4 class="text-[10px] font-extrabold text-red-500 uppercase tracking-widest border-l-2 border-red-500 pl-2">4. Recomendación Técnica</h4>
+                    <textarea name="notas" rows="2" class="w-full p-2 bg-slate-950 border border-slate-800 rounded text-slate-100 placeholder-slate-600 focus:outline-none focus:border-red-500" placeholder="Ej. Concreto desprendido, cabillas de refuerzo expuestas en lobby principal..."></textarea>
+                </div>
+
+                <!-- Botón de guardado -->
+                <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 px-4 rounded-xl tracking-wider uppercase transition active:scale-[0.98]">Confirmar Evaluación ATC-20</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 3: Reporte Consolidado Final (Salida Organizada) -->
+    <div id="report-modal" class="absolute inset-0 bg-slate-950/95 backdrop-blur-lg flex items-center justify-center p-4 z-50 hidden">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-8 shadow-2xl relative overflow-hidden flex flex-col gap-6">
+            <div class="absolute -top-10 -right-10 w-40 h-40 bg-emerald-500/10 rounded-full blur-3xl"></div>
+            
+            <div class="text-center">
+                <span class="text-5xl">📋🕵️‍♂️🗺️</span>
+                <h2 class="text-2xl font-black uppercase text-emerald-500 tracking-wider mt-4">Diagnóstico Forense de la Manzana</h2>
+                <p class="text-xs text-slate-400 mt-1">Inspección de Estructuras bajo Norma ATC-20</p>
+            </div>
+
+            <!-- Resumen de tarjetas -->
+            <div class="grid grid-cols-3 gap-3 text-center">
+                <div class="bg-emerald-950/40 border border-emerald-500/20 p-3 rounded-xl">
+                    <span class="text-emerald-400 text-2xl font-black block" id="total-verde">0</span>
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Habitables (Verde)</span>
+                </div>
+                <div class="bg-amber-950/40 border border-amber-500/20 p-3 rounded-xl">
+                    <span class="text-amber-400 text-2xl font-black block" id="total-amarillo">0</span>
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Restringidos (Amarillo)</span>
+                </div>
+                <div class="bg-red-950/40 border border-red-500/20 p-3 rounded-xl">
+                    <span class="text-red-400 text-2xl font-black block" id="total-rojo">0</span>
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Inseguros (Rojo)</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-950/80 p-5 rounded-xl border border-slate-800 flex flex-col gap-3">
+                <h3 class="text-xs font-bold text-slate-200 uppercase tracking-wider">Análisis y Veredicto del Inspector:</h3>
+                <p class="text-xs text-slate-300 leading-relaxed" id="performance-text">
+                    Procesando veredicto...
+                </p>
+                <div class="p-3 bg-slate-900 border border-slate-800 rounded-lg text-[11px] flex flex-col gap-1.5 max-h-40 overflow-y-auto" id="report-details">
+                    <!-- Detalle inyectado -->
+                </div>
+            </div>
+
+            <button id="restart-btn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 px-6 rounded-xl text-xs tracking-wider uppercase shadow-xl transition-all active:scale-[0.98]">
+                Comenzar Nuevo Diagnóstico
+            </button>
+        </div>
+    </div>
+
+    <!-- Script Principal -->
+    <script>
+        let scene, camera, renderer, clock;
+        let ambientLight, dirLight, flashlight, flashLightTarget;
+        
+        let isMobile = false;
+        let gameStarted = false;
+        let activeBuildingIndex = null;
+        let inspectedCount = 0;
+
+        // Auto-camino multipunto (Waypoint Path Routing)
+        let waypointPath = [];
+        let currentWaypointIndex = 0;
+        let isMovingToTarget = false;
+
+        // Audio
+        let audioCtx = null;
+        let rumblerNode = null;
+        let alarmNode = null;
+        let isAudioOn = false;
+
+        // Suelo y limites
+        let ground;
+
+        // Base de Datos de las Edificaciones Transitables e Interiores
+        const buildingsData = [
+            {
+                name: "Hospital de Falcón",
+                icon: "🏥",
+                type: "salud",
+                x: -30, z: -25,
+                width: 18, depth: 16, height: 16, floors: 3,
+                tilt: 0.1, // Inclinación
+                damageType: "structural_tilt",
+                expectedPlacard: "rojo",
+                inspected: false,
+                userPlacard: null,
+                notes: "",
+                description: "HOSPITAL GENERAL: Presenta un claro desplome lateral y un punto de colapso de mampostería en el lobby principal.",
+                inspectSpot: { x: -30, y: 1.5, z: -22 }, 
+                doorway: { x: -30, z: -13 }, // Punto de salida seguro justo fuera de la puerta (Z = -17)
+                isHollow: true,
+                spotTag: "Columna de Carga del Vestíbulo (Cabillas Expuestas)"
+            },
+            {
+                name: "Liceo Nacional",
+                icon: "🏫",
+                type: "escuela",
+                x: 18, z: -28,
+                width: 22, depth: 14, height: 12, floors: 2,
+                tilt: 0,
+                damageType: "severe_cracks",
+                expectedPlacard: "amarillo",
+                inspected: false,
+                userPlacard: null,
+                notes: "",
+                description: "INSTITUCIÓN EDUCATIVA: Colapso de tabiquería interior en planta baja y una fisura en viga superior.",
+                inspectSpot: { x: 18, y: 1.5, z: -25 },
+                doorway: { x: 18, z: -17 }, // Fuera de la puerta (Z = -21)
+                isHollow: true,
+                spotTag: "Viga Principal de Conexión del Pasillo"
+            },
+            {
+                name: "Edificio Residencial Paraguaná",
+                icon: "🏢",
+                type: "apartamentos",
+                x: -32, z: 22,
+                width: 16, depth: 16, height: 26, floors: 5,
+                tilt: 0,
+                damageType: "partial_collapse",
+                expectedPlacard: "rojo",
+                inspected: false,
+                userPlacard: null,
+                notes: "",
+                description: "COMPLEJO RESIDENCIAL: Losa de techo del quinto nivel colapsada. Escombros acumulados en acceso de planta baja.",
+                inspectSpot: { x: -32, y: 1.5, z: 25 },
+                doorway: { x: -32, z: 34 }, // Fuera de la puerta (Z = 30)
+                isHollow: true,
+                spotTag: "Muro de Mampostería Agrietado en Entrada Principal"
+            },
+            {
+                name: "Panadería 'La Falconiana'",
+                icon: "🏪",
+                type: "tienda",
+                x: 32, z: -5,
+                width: 12, depth: 12, height: 6, floors: 1,
+                tilt: 0,
+                damageType: "total_collapse",
+                expectedPlacard: "rojo",
+                inspected: false,
+                userPlacard: null,
+                notes: "",
+                description: "CENTRO COMERCIAL LOCAL: Colapso total de la losa superior y ruina perimetral. Estructura no transitable por seguridad.",
+                inspectSpot: { x: 32, y: 1.0, z: 4.0 }, // Punto exterior al frente
+                isHollow: false,
+                spotTag: "Losa Derrumbada (Inspección Exterior Obligatoria)"
+            },
+            {
+                name: "Residencia Familiar Unifamiliar",
+                icon: "🏡",
+                type: "casa",
+                x: 30, z: 25,
+                width: 10, depth: 10, height: 5, floors: 1,
+                tilt: 0,
+                damageType: "intact",
+                expectedPlacard: "verde",
+                inspected: false,
+                userPlacard: null,
+                notes: "",
+                description: "CASA UNIFAMILIAR: Pequeñas fisuras no estructurales en revoque exterior. Estructura stable y sin peligro.",
+                inspectSpot: { x: 30, y: 1.2, z: 17.0 }, // Punto exterior al frente
+                isHollow: false,
+                spotTag: "Pilar Lateral de Acceso de Vehículos"
+            },
+            {
+                name: "Sede Administrativa Municipal",
+                icon: "🏢",
+                type: "oficinas",
+                x: -2, z: -35,
+                width: 16, depth: 12, height: 20, floors: 4,
+                tilt: 0.02,
+                damageType: "moderate_cracks",
+                expectedPlacard: "amarillo",
+                inspected: false,
+                userPlacard: null,
+                notes: "",
+                description: "ALCALDÍA: Agrietamiento moderado en el pórtico frontal del vestíbulo e inclinación leve.",
+                inspectSpot: { x: -2, y: 1.5, z: -31 },
+                doorway: { x: -2, z: -25 }, // Fuera de la puerta (Z = -29)
+                isHollow: true,
+                spotTag: "Columna de Soporte de Pórtico de Fachada"
+            }
+        ];
+
+        // Estado de Jugador
+        const player = {
+            position: new THREE.Vector3(0, 1.8, 42),
+            speed: 12,
+            collisionRadius: 1.2
+        };
+
+        const keys = { w: false, a: false, s: false, d: false };
+        const cameraRotation = { pitch: 0, yaw: 0 };
+
+        // Colisiones
+        const collisionObjects = []; // Contiene objetos de colisión { minX, maxX, minZ, maxZ }
+        const placardPlanes = {};
+
+        // Efectos Visuales
+        let spotLightBeacons = []; // Aros luminosos de inspección
+        let dustParticles;
+
+        // Zona de Evacuación Final
+        const evacZone = {
+            position: new THREE.Vector3(0, 0, 52),
+            radius: 5,
+            active: false
+        };
+        let evacBeaconGroup = null;
+
+        function checkMobile() {
+            isMobile = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+            if (isMobile) {
+                document.getElementById('mobile-controls').classList.remove('hidden');
+                document.getElementById('crosshair').classList.add('hidden');
+            }
+        }
+
+        function initAudio() {
+            if (audioCtx) return;
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                
+                // 1. Rumbo Sísmico Subterráneo (Oscilador de baja frecuencia + ruido)
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(45, audioCtx.currentTime); // 45Hz
+                
+                // Filtro para hacerlo gordo y sordo
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(80, audioCtx.currentTime);
+
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+
+                rumblerNode = gain;
+
+                // 2. Sirena de Emergencia Distante Intermitente
+                const sirenOsc = audioCtx.createOscillator();
+                const sirenGain = audioCtx.createGain();
+                sirenOsc.type = 'sine';
+                sirenOsc.frequency.setValueAtTime(800, audioCtx.currentTime);
+
+                // Modulación de frecuencia de sirena (Beep-Beep)
+                const sirenLFO = audioCtx.createOscillator();
+                sirenLFO.frequency.setValueAtTime(1.5, audioCtx.currentTime); // 1.5Hz
+                const lfoGain = audioCtx.createGain();
+                lfoGain.gain.setValueAtTime(300, audioCtx.currentTime);
+
+                sirenLFO.connect(lfoGain);
+                lfoGain.connect(sirenOsc.frequency);
+
+                sirenGain.gain.setValueAtTime(0.02, audioCtx.currentTime);
+
+                sirenOsc.connect(sirenGain);
+                sirenGain.connect(audioCtx.destination);
+                sirenOsc.start();
+                sirenLFO.start();
+
+                alarmNode = sirenGain;
+
+                isAudioOn = true;
+                updateAudioHUD();
+            } catch (err) {
+                console.error("Fallo de inicialización de audio:", err);
+            }
+        }
+
+        function createCrackedConcreteTexture(baseColorHex, crackColorHex, size = 512, withCracks = true) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = baseColorHex;
+            ctx.fillRect(0, 0, size, size);
+
+            // Efecto de grano e imperfecciones
+            for (let i = 0; i < 4000; i++) {
+                const x = Math.random() * size;
+                const y = Math.random() * size;
+                const shade = (Math.random() - 0.5) * 30;
+                const r = parseInt(baseColorHex.slice(1, 3), 16) + shade;
+                const g = parseInt(baseColorHex.slice(3, 5), 16) + shade;
+                const b = parseInt(baseColorHex.slice(5, 7), 16) + shade;
+                ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, r))},${Math.max(0, Math.min(255, g))},${Math.max(0, Math.min(255, b))})`;
+                ctx.fillRect(x, y, 1.5, 1.5);
+            }
+
+            // Agrietamiento estructural
+            if (withCracks) {
+                ctx.strokeStyle = crackColorHex;
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+                const numCracks = 1 + Math.floor(Math.random() * 3);
+                for (let c = 0; c < numCracks; c++) {
+                    let x = Math.random() * size;
+                    let y = Math.random() * size;
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    let length = 70 + Math.random() * 150;
+                    for (let step = 0; step < 7; step++) {
+                        x += (Math.random() - 0.5) * length * 0.4;
+                        y += (Math.random() - 0.2) * length * 0.4;
+                        ctx.lineTo(x, y);
+                    }
+                    ctx.stroke();
+                }
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            return texture;
+        }
+
+        function initScene() {
+            clock = new THREE.Clock();
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xb08b73); // Atardecer polvoriento
+            scene.fog = new THREE.FogExp2(0xb08b73, 0.018);
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.copy(player.position);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Iluminación
+            ambientLight = new THREE.AmbientLight(0xdcbea8, 0.35);
+            scene.add(ambientLight);
+
+            dirLight = new THREE.DirectionalLight(0xff6a13, 0.9);
+            dirLight.position.set(50, 25, 45);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            scene.add(dirLight);
+
+            // Linterna del Inspector (Se activa con F o UI)
+            flashlight = new THREE.SpotLight(0xfff3d1, 2.5, 40, Math.PI / 5, 0.5, 1.2);
+            flashlight.castShadow = true;
+            flashlight.shadow.mapSize.width = 512;
+            flashlight.shadow.mapSize.height = 512;
+            flashlight.visible = false;
+            scene.add(flashlight);
+
+            flashLightTarget = new THREE.Object3D();
+            scene.add(flashLightTarget);
+            flashlight.target = flashLightTarget;
+
+            // Suelo agrietado
+            const groundTex = createCrackedConcreteTexture('#3c3430', '#181210', 1024, true);
+            groundTex.repeat.set(12, 12);
+            const groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 });
+            const groundGeo = new THREE.PlaneGeometry(220, 220);
+            ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // Creación de vías públicas
+            const streetMark = new THREE.Mesh(
+                new THREE.BoxGeometry(2, 0.01, 120),
+                new THREE.MeshStandardMaterial({ color: 0xccaa44, roughness: 1 })
+            );
+            streetMark.position.set(0, 0.01, 0);
+            scene.add(streetMark);
+
+            // Generar Edificaciones transitables con Interiores
+            buildingsData.forEach((data, index) => {
+                if (data.isHollow) {
+                    createHollowBuilding(data, index);
+                } else {
+                    createSolidBuilding(data, index);
+                }
+                // Añadir Faro/Aro luminoso de punto de inspección
+                createInspectBeacon(data, index);
+            });
+
+            // Set dressing (Postes de luz, escombros y polvo)
+            createDebrisAndProps();
+            createDustSystem();
+
+            // Setup interactividad de doble clic para moverse (Raycasting)
+            setupRaycasting();
+
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        function createHollowBuilding(data, index) {
+            const group = new THREE.Group();
+            group.position.set(data.x, 0, data.z);
+
+            let wallColorHex = '#d8cfbe';
+            if (data.type === 'salud') wallColorHex = '#eaeaea';
+            else if (data.type === 'escuela') wallColorHex = '#ca6644';
+            else if (data.type === 'oficinas') wallColorHex = '#dfab34';
+
+            const thickness = 0.8;
+            const bTex = createCrackedConcreteTexture(wallColorHex, '#1c1a16', 512, data.damageType !== 'intact');
+            const wallMaterial = new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.85, side: THREE.DoubleSide });
+
+            // 1. Piso Interior
+            const floorGeo = new THREE.BoxGeometry(data.width, 0.1, data.depth);
+            const floor = new THREE.Mesh(floorGeo, wallMaterial);
+            floor.position.y = 0.05;
+            floor.receiveShadow = true;
+            group.add(floor);
+
+            // 2. Techo
+            const ceilingGeo = new THREE.BoxGeometry(data.width, 0.1, data.depth);
+            const ceiling = new THREE.Mesh(ceilingGeo, wallMaterial);
+            ceiling.position.y = data.height;
+            ceiling.castShadow = true;
+            group.add(ceiling);
+
+            // 3. Muros perimetrales
+            const leftWallGeo = new THREE.BoxGeometry(thickness, data.height, data.depth);
+            const leftWall = new THREE.Mesh(leftWallGeo, wallMaterial);
+            leftWall.position.set(-data.width/2 + thickness/2, data.height/2, 0);
+            leftWall.castShadow = true;
+            leftWall.receiveShadow = true;
+            group.add(leftWall);
+            addCollisionBox(data.x - data.width/2 + thickness/2, data.z, thickness, data.depth);
+
+            const rightWallGeo = new THREE.BoxGeometry(thickness, data.height, data.depth);
+            const rightWall = new THREE.Mesh(rightWallGeo, wallMaterial);
+            rightWall.position.set(data.width/2 - thickness/2, data.height/2, 0);
+            rightWall.castShadow = true;
+            rightWall.receiveShadow = true;
+            group.add(rightWall);
+            addCollisionBox(data.x + data.width/2 - thickness/2, data.z, thickness, data.depth);
+
+            const backWallGeo = new THREE.BoxGeometry(data.width, data.height, thickness);
+            const backWall = new THREE.Mesh(backWallGeo, wallMaterial);
+            backWall.position.set(0, data.height/2, -data.depth/2 + thickness/2);
+            backWall.castShadow = true;
+            backWall.receiveShadow = true;
+            group.add(backWall);
+            addCollisionBox(data.x, data.z - data.depth/2 + thickness/2, data.width, thickness);
+
+            // Puerta principal con dintel (al frente +Z)
+            const doorWidth = 3.5;
+            const sidePanelWidth = (data.width - doorWidth) / 2;
+
+            const frontLeftGeo = new THREE.BoxGeometry(sidePanelWidth, data.height, thickness);
+            const frontLeft = new THREE.Mesh(frontLeftGeo, wallMaterial);
+            frontLeft.position.set(-data.width/2 + sidePanelWidth/2, data.height/2, data.depth/2 - thickness/2);
+            frontLeft.castShadow = true;
+            frontLeft.receiveShadow = true;
+            group.add(frontLeft);
+            addCollisionBox(data.x - data.width/2 + sidePanelWidth/2, data.z + data.depth/2 - thickness/2, sidePanelWidth, thickness);
+
+            const frontRightGeo = new THREE.BoxGeometry(sidePanelWidth, data.height, thickness);
+            const frontRight = new THREE.Mesh(frontRightGeo, wallMaterial);
+            frontRight.position.set(data.width/2 - sidePanelWidth/2, data.height/2, data.depth/2 - thickness/2);
+            frontRight.castShadow = true;
+            frontRight.receiveShadow = true;
+            group.add(frontRight);
+            addCollisionBox(data.x + data.width/2 - sidePanelWidth/2, data.z + data.depth/2 - thickness/2, sidePanelWidth, thickness);
+
+            const doorHeight = 4.0;
+            const dintelHeight = data.height - doorHeight;
+            const dintelGeo = new THREE.BoxGeometry(doorWidth, dintelHeight, thickness);
+            const dintel = new THREE.Mesh(dintelGeo, wallMaterial);
+            dintel.position.set(0, data.height - dintelHeight/2, data.depth/2 - thickness/2);
+            group.add(dintel);
+
+            // Columnas internas robustas con daños realistas (Cabillas expuestas)
+            const columnGeo = new THREE.BoxGeometry(1.6, data.height, 1.6);
+            const colInside = new THREE.Mesh(columnGeo, wallMaterial);
+            colInside.position.set(-2, data.height/2, -2);
+            colInside.castShadow = true;
+            colInside.receiveShadow = true;
+            group.add(colInside);
+            addCollisionBox(data.x - 2, data.z - 2, 1.6, 1.6);
+
+            // Cabillas de refuerzo metálicas oxidadas
+            if (data.type === 'salud' || data.type === 'escuela' || data.type === 'oficinas') {
+                const rebarMat = new THREE.MeshStandardMaterial({ color: 0x8a5a44, roughness: 0.95 }); // Hierro oxidado
+                for (let r = 0; r < 4; r++) {
+                    const rebarGeo = new THREE.CylinderGeometry(0.08, 0.08, 3.2);
+                    const rebar = new THREE.Mesh(rebarGeo, rebarMat);
+                    rebar.position.set(-2 + (Math.random() - 0.5) * 1.8, 1.6, -2 + (Math.random() - 0.5) * 1.8);
+                    rebar.rotation.set(Math.random() * 0.4, 0, Math.random() * 0.4);
+                    group.add(rebar);
+                }
+
+                // Cinta de advertencia diagonal "CAUTION" 3D
+                const tapeGroup = new THREE.Group();
+                const yellowBlackTex = createTapeTexture();
+                const tapeMat = new THREE.MeshStandardMaterial({ map: yellowBlackTex, roughness: 0.9, side: THREE.DoubleSide });
+                
+                const tapeGeo = new THREE.BoxGeometry(3.5, 0.4, 0.05);
+                const tape1 = new THREE.Mesh(tapeGeo, tapeMat);
+                tape1.position.set(-2, 1.5, -0.2);
+                tape1.rotation.z = 0.3;
+                tapeGroup.add(tape1);
+
+                const tape2 = new THREE.Mesh(tapeGeo, tapeMat);
+                tape2.position.set(-2, 1.5, -0.2);
+                tape2.rotation.z = -0.3;
+                tapeGroup.add(tape2);
+
+                group.add(tapeGroup);
+            }
+
+            // Luz de Emergencia Roja en el interior
+            const emergencyBeacon = new THREE.PointLight(0xef4444, 3, 14);
+            emergencyBeacon.position.set(2, data.height - 1.5, -3);
+            group.add(emergencyBeacon);
+
+            const beaconMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.2, 0.2, 0.4),
+                new THREE.MeshBasicMaterial({ color: 0xef4444 })
+            );
+            beaconMesh.position.copy(emergencyBeacon.position);
+            group.add(beaconMesh);
+
+            // Ventanas
+            const windowGeo = new THREE.BoxGeometry(1.6, 1.8, 0.2);
+            const windowMat = new THREE.MeshStandardMaterial({ color: 0x111622, roughness: 0.1 });
+            const cols = Math.floor(data.width / 4.5);
+            for (let r = 0; r < data.floors; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const wX = (c - (cols - 1)/2) * 3.8;
+                    const wY = 2.2 + r * (data.height / data.floors);
+                    if (Math.abs(wX) > 1.5) {
+                        const win = new THREE.Mesh(windowGeo, windowMat);
+                        win.position.set(wX, wY, data.depth/2);
+                        group.add(win);
+                    }
+                }
+            }
+
+            if (data.tilt) {
+                group.rotation.z = data.tilt;
+            }
+
+            scene.add(group);
+            createPlacardMesh(data, group);
+        }
+
+        function createTapeTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 32;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#facc15'; // Amarillo
+            ctx.fillRect(0, 0, 128, 32);
+
+            ctx.fillStyle = '#000000'; // Franjas negras
+            for (let i = -16; i < 144; i += 16) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                ctx.lineTo(i + 8, 0);
+                ctx.lineTo(i - 8, 32);
+                ctx.lineTo(i - 16, 32);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(3, 1);
+            return tex;
+        }
+
+        function createSolidBuilding(data, index) {
+            const group = new THREE.Group();
+            group.position.set(data.x, 0, data.z);
+
+            const bTex = createCrackedConcreteTexture('#dfab34', '#1c1a16', 512, data.damageType !== 'intact');
+            const wallMaterial = new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.85 });
+
+            if (data.damageType === 'total_collapse') {
+                const numChunks = 16;
+                for (let i = 0; i < numChunks; i++) {
+                    const chunkGeo = new THREE.BoxGeometry(
+                        5 + Math.random() * 4, 
+                        0.6 + Math.random() * 1.5, 
+                        5 + Math.random() * 4
+                    );
+                    const chunk = new THREE.Mesh(chunkGeo, wallMaterial);
+                    chunk.position.set(
+                        (Math.random() - 0.5) * data.width * 0.7,
+                        0.4 + Math.random() * 1.2,
+                        (Math.random() - 0.5) * data.depth * 0.7
+                    );
+                    chunk.rotation.set(Math.random() * 0.5 - 0.25, Math.random() * Math.PI, Math.random() * 0.5 - 0.25);
+                    chunk.castShadow = true;
+                    chunk.receiveShadow = true;
+                    group.add(chunk);
+                }
+                addCollisionBox(data.x, data.z, data.width * 0.8, data.depth * 0.8);
+            } else {
+                const bGeo = new THREE.BoxGeometry(data.width, data.height, data.depth);
+                const mainMesh = new THREE.Mesh(bGeo, wallMaterial);
+                mainMesh.position.y = data.height / 2;
+                mainMesh.castShadow = true;
+                mainMesh.receiveShadow = true;
+                group.add(mainMesh);
+                addCollisionBox(data.x, data.z, data.width, data.depth);
+            }
+
+            scene.add(group);
+            createPlacardMesh(data, group);
+        }
+
+        function addCollisionBox(x, z, w, d) {
+            collisionObjects.push({
+                minX: x - w/2,
+                maxX: x + w/2,
+                minZ: z - d/2,
+                maxZ: z + d/2
+            });
+        }
+
+        function createPlacardMesh(buildingData, group) {
+            const placardGeo = new THREE.PlaneGeometry(3.5, 2.5);
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 96;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, 128, 96);
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(4, 4, 120, 88);
+
+            ctx.fillStyle = '#000000';
+            ctx.font = 'bold 16px sans-serif';
+            ctx.fillText("ATC-20", 35, 30);
+            ctx.font = 'bold 12px sans-serif';
+            ctx.fillText("EVALUANDO", 28, 55);
+
+            const placardTex = new THREE.CanvasTexture(canvas);
+            const placardMat = new THREE.MeshStandardMaterial({ map: placardTex, roughness: 0.5, side: THREE.DoubleSide });
+
+            const placardMesh = new THREE.Mesh(placardGeo, placardMat);
+            placardMesh.position.set(0, 4.0, buildingData.depth/2 + 0.3);
+            placardMesh.visible = false;
+            group.add(placardMesh);
+
+            placardPlanes[buildingData.name] = placardMesh;
+        }
+
+        function createInspectBeacon(data, index) {
+            const beaconGroup = new THREE.Group();
+            beaconGroup.position.copy(data.inspectSpot);
+
+            // Anillo luminoso en el suelo (Punto de Interacción)
+            const ringGeo = new THREE.RingGeometry(1.2, 1.4, 32);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.8 });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.rotation.x = -Math.PI / 2;
+            beaconGroup.add(ring);
+
+            // Cilindro translúcido vertical de partículas de luz
+            const cylGeo = new THREE.CylinderGeometry(1.2, 1.2, 4.0, 32, 1, true);
+            const cylMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.15, side: THREE.DoubleSide });
+            const cylinder = new THREE.Mesh(cylGeo, cylMat);
+            cylinder.position.y = 2.0;
+            beaconGroup.add(cylinder);
+
+            scene.add(beaconGroup);
+            spotLightBeacons.push({ group: beaconGroup, dataIndex: index });
+        }
+
+        function createDebrisAndProps() {
+            // Poste inclinado
+            const poleGroup = new THREE.Group();
+            poleGroup.position.set(10, 0, 15);
+            const poleGeo = new THREE.CylinderGeometry(0.2, 0.3, 10);
+            const poleMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 });
+            const pole = new THREE.Mesh(poleGeo, poleMat);
+            pole.position.y = 5;
+            poleGroup.add(pole);
+            poleGroup.rotation.set(0.9, 0.2, -0.6);
+            scene.add(poleGroup);
+
+            // Escombros
+            const debrisMat = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.9 });
+            for (let i = 0; i < 45; i++) {
+                const rockGeo = new THREE.DodecahedronGeometry(0.3 + Math.random() * 0.6);
+                const rock = new THREE.Mesh(rockGeo, debrisMat);
+                rock.position.set((Math.random() - 0.5) * 85, 0.2, (Math.random() - 0.5) * 85);
+                rock.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+                rock.castShadow = true;
+                scene.add(rock);
+            }
+
+            // Automóvil Volcado
+            const carGroup = new THREE.Group();
+            carGroup.position.set(6, 1, 2);
+            carGroup.rotation.set(Math.PI - 0.2, 0.4, 0.1);
+            const chasisGeo = new THREE.BoxGeometry(4.5, 1.2, 2);
+            const chasisMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.5, metalness: 0.7 });
+            const chasis = new THREE.Mesh(chasisGeo, chasisMat);
+            carGroup.add(chasis);
+            scene.add(carGroup);
+            addCollisionBox(6, 2, 4.5, 2.5);
+
+            // VEHÍCULO TÁCTICO AL FINAL DE LA CALLE (Zona de evacuación segura)
+            const rescueTruck = new THREE.Group();
+            rescueTruck.position.copy(evacZone.position);
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 }); // Blanco rescate
+            const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 }); // Franjas Rojas
+            const blackMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+
+            // Cabina y Caja
+            const cab = new THREE.Mesh(new THREE.BoxGeometry(3, 1.8, 3.5), bodyMat);
+            cab.position.set(0, 0.9, 0);
+            rescueTruck.add(cab);
+
+            const strip = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.4, 3.6), redMat);
+            strip.position.set(0, 0.6, 0);
+            rescueTruck.add(strip);
+
+            // Ruedas
+            const wheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.4, 16);
+            for (let w = 0; w < 4; w++) {
+                const wheel = new THREE.Mesh(wheelGeo, blackMat);
+                wheel.rotation.x = Math.PI / 2;
+                const wx = w < 2 ? -1.3 : 1.3;
+                const wz = w % 2 === 0 ? -1.2 : 1.2;
+                wheel.position.set(wx, -0.4, wz);
+                rescueTruck.add(wheel);
+            }
+
+            // Balizas de emergencia intermitentes en el techo del camión
+            const beaconLeft = new THREE.PointLight(0xef4444, 4, 15);
+            beaconLeft.position.set(-1, 2.0, 1);
+            rescueTruck.add(beaconLeft);
+
+            const beaconRight = new THREE.PointLight(0x3b82f6, 4, 15); // Azul de alerta
+            beaconRight.position.set(1, 2.0, 1);
+            rescueTruck.add(beaconRight);
+
+            const bLMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.3), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+            bLMesh.position.copy(beaconLeft.position);
+            rescueTruck.add(bLMesh);
+
+            const bRMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.3), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+            bRMesh.position.copy(beaconRight.position);
+            rescueTruck.add(bRMesh);
+
+            scene.add(rescueTruck);
+            addCollisionBox(evacZone.position.x, evacZone.position.z, 4.0, 5.0);
+
+            // Guardar referencias para animación de parpadeo de balizas
+            evacZone.beacons = [beaconLeft, beaconRight];
+        }
+
+        function activateEvacuationZone() {
+            evacZone.active = true;
+
+            evacBeaconGroup = new THREE.Group();
+            evacBeaconGroup.position.copy(evacZone.position);
+            evacBeaconGroup.position.z -= 4; // Ligeramente retirado
+
+            // Faro de luz vertical masivo verde de zona segura
+            const safeLight = new THREE.PointLight(0x10b981, 10, 30);
+            safeLight.position.y = 5;
+            evacBeaconGroup.add(safeLight);
+
+            // Cilindro vertical holográfico verde de evacuación
+            const cylGeo = new THREE.CylinderGeometry(3.5, 3.5, 20.0, 32, 1, true);
+            const cylMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.12, side: THREE.DoubleSide });
+            const cylinder = new THREE.Mesh(cylGeo, cylMat);
+            cylinder.position.y = 10;
+            evacBeaconGroup.add(cylinder);
+
+            // Anillo base verde
+            const ringGeo = new THREE.RingGeometry(3.4, 3.6, 32);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.rotation.x = -Math.PI / 2;
+            evacBeaconGroup.add(ring);
+
+            scene.add(evacBeaconGroup);
+        }
+
+        function createDustSystem() {
+            const count = 350;
+            const geom = new THREE.BufferGeometry();
+            const positions = new Float32Array(count * 3);
+
+            for (let i = 0; i < count * 3; i += 3) {
+                positions[i] = (Math.random() - 0.5) * 150;
+                positions[i + 1] = Math.random() * 15;
+                positions[i + 2] = (Math.random() - 0.5) * 150;
+            }
+
+            geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const canvas = document.createElement('canvas');
+            canvas.width = 16;
+            canvas.height = 16;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(8, 8, 0, 8, 8, 8);
+            grad.addColorStop(0, 'rgba(210, 157, 126, 0.6)');
+            grad.addColorStop(1, 'rgba(210, 157, 126, 0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 16, 16);
+            const pTex = new THREE.CanvasTexture(canvas);
+
+            const mat = new THREE.PointsMaterial({ size: 0.6, map: pTex, transparent: true, depthWrite: false });
+            dustParticles = new THREE.Points(geom, mat);
+            scene.add(dustParticles);
+        }
+
+        let raycaster, clickMouse;
+
+        function setupRaycasting() {
+            raycaster = new THREE.Raycaster();
+            clickMouse = new THREE.Vector2();
+
+            window.addEventListener('dblclick', (e) => {
+                if (activeBuildingIndex !== null || !gameStarted) return;
+
+                // Normalizar coordenadas del clic de ratón
+                clickMouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+                clickMouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+                raycaster.setFromCamera(clickMouse, camera);
+
+                // Obtener intersección directa con la malla del suelo agrietado
+                const intersects = raycaster.intersectObject(ground);
+
+                if (intersects.length > 0) {
+                    const point = intersects[0].point;
+                    startAutoMove(point);
+                }
+            });
+        }
+
+        // ALGORITMO DE NAVEGACIÓN INTELIGENTE (WAYPOINT CORRIDOR ROUTING)
+        function calculateAutoPath(startPos, endPos) {
+            const path = [];
+            
+            // 1. Detectar si el jugador está actualmente dentro de alguna edificación transitable
+            let startBuilding = null;
+            buildingsData.forEach(b => {
+                if (b.isHollow) {
+                    const margin = 0.5;
+                    if (startPos.x >= b.x - b.width/2 - margin && startPos.x <= b.x + b.width/2 + margin &&
+                        startPos.z >= b.z - b.depth/2 - margin && startPos.z <= b.z + b.depth/2 + margin) {
+                        startBuilding = b;
+                    }
+                }
+            });
+
+            // 2. Detectar si el objetivo final se encuentra en el interior de un edificio transitable
+            let endBuilding = null;
+            buildingsData.forEach(b => {
+                if (b.isHollow) {
+                    const margin = 0.5;
+                    if (endPos.x >= b.x - b.width/2 - margin && endPos.x <= b.x + b.width/2 + margin &&
+                        endPos.z >= b.z - b.depth/2 - margin && endPos.z <= b.z + b.depth/2 + margin) {
+                        endBuilding = b;
+                    }
+                }
+            });
+
+            // Si es un trayecto muy corto en campo abierto, hacemos trazado directo para evitar desvíos innecesarios
+            const distDirect = startPos.distanceTo(endPos);
+            if (distDirect < 8.0 && !startBuilding && !endBuilding) {
+                path.push(endPos.clone());
+                return path;
+            }
+
+            let currentPos = startPos.clone();
+
+            // PASO A: Si estamos dentro de un edificio, el primer paso es salir a través de su puerta
+            if (startBuilding) {
+                const exitPoint = new THREE.Vector3(startBuilding.doorway.x, player.position.y, startBuilding.doorway.z);
+                path.push(exitPoint.clone());
+                currentPos.copy(exitPoint);
+            }
+
+            // PASO B: Trasladarnos de forma perpendicular a la calle principal (X = 0)
+            const mainStreetEntrance = new THREE.Vector3(0, player.position.y, currentPos.z);
+            path.push(mainStreetEntrance.clone());
+
+            // PASO C: Navegar de forma segura por el canal central hasta alinearnos con el objetivo
+            let targetStreetZ = endPos.z;
+            if (endBuilding) {
+                targetStreetZ = endBuilding.doorway.z;
+            }
+            const mainStreetExit = new THREE.Vector3(0, player.position.y, targetStreetZ);
+            path.push(mainStreetExit.clone());
+
+            // PASO D: Si el objetivo está dentro de un edificio, ir a su puerta de acceso
+            if (endBuilding) {
+                const entrancePoint = new THREE.Vector3(endBuilding.doorway.x, player.position.y, endBuilding.doorway.z);
+                path.push(entrancePoint.clone());
+            }
+
+            // PASO E: Avanzar de forma precisa al punto final
+            path.push(new THREE.Vector3(endPos.x, player.position.y, endPos.z));
+
+            return path;
+        }
+
+        // Lanza el auto-desplazamiento a través del sistema de waypoints
+        function startAutoMove(targetPoint) {
+            const calculatedPath = calculateAutoPath(player.position, targetPoint);
+            if (calculatedPath.length > 0) {
+                waypointPath = calculatedPath;
+                currentWaypointIndex = 0;
+                isMovingToTarget = true;
+            }
+        }
+
+        let isMouseDown = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        const canvasContainer = document.getElementById('canvas-container');
+
+        canvasContainer.addEventListener('mousedown', (e) => {
+            isMouseDown = true;
+            previousMousePosition = { x: e.clientX, y: e.clientY };
+            initAudio(); // Inicia audio tras primer clic
+        });
+
+        window.addEventListener('mouseup', () => { isMouseDown = false; });
+
+        window.addEventListener('mousemove', (e) => {
+            if (activeBuildingIndex !== null || !gameStarted) return;
+
+            if (document.pointerLockElement === canvasContainer) {
+                // Pointer Lock Activo (Giro Estilo Shooter en PC)
+                cameraRotation.yaw -= e.movementX * 0.0025;
+                cameraRotation.pitch -= e.movementY * 0.0025;
+                cameraRotation.pitch = Math.max(-Math.PI / 2.3, Math.min(Math.PI / 2.3, cameraRotation.pitch));
+            } else if (isMouseDown) {
+                // Arrastre con Clic (Navegación Intuitiva de ratón flexible)
+                const deltaX = e.clientX - previousMousePosition.x;
+                const deltaY = e.clientY - previousMousePosition.y;
+
+                cameraRotation.yaw -= deltaX * 0.004;
+                cameraRotation.pitch -= deltaY * 0.004;
+                cameraRotation.pitch = Math.max(-Math.PI / 2.3, Math.min(Math.PI / 2.3, cameraRotation.pitch));
+
+                previousMousePosition = { x: e.clientX, y: e.clientY };
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (activeBuildingIndex !== null) return;
+            const key = e.key;
+
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].indexOf(key) > -1) {
+                e.preventDefault();
+            }
+
+            if (key === 'w' || key === 'W' || key === 'ArrowUp') { keys.w = true; isMovingToTarget = false; }
+            if (key === 's' || key === 'S' || key === 'ArrowDown') { keys.s = true; isMovingToTarget = false; }
+            if (key === 'a' || key === 'A' || key === 'ArrowLeft') { keys.a = true; isMovingToTarget = false; }
+            if (key === 'd' || key === 'D' || key === 'ArrowRight') { keys.d = true; isMovingToTarget = false; }
+
+            // Linterna
+            if (key === 'f' || key === 'F') {
+                toggleFlashlight();
+            }
+
+            // Interacción
+            if (key === 'e' || key === 'E') {
+                triggerInteraction();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const key = e.key;
+            if (key === 'w' || key === 'W' || key === 'ArrowUp') keys.w = false;
+            if (key === 's' || key === 'S' || key === 'ArrowDown') keys.s = false;
+            if (key === 'a' || key === 'A' || key === 'ArrowLeft') keys.a = false;
+            if (key === 'd' || key === 'D' || key === 'ArrowRight') keys.d = false;
+        });
+
+        function checkCollisions(newPos) {
+            // No validar colisión con muros durante el desplazamiento automático asistido 
+            // para garantizar estabilidad y fluidez en pasillos y puertas angostas
+            if (isMovingToTarget) return false;
+
+            const mapLimit = 95;
+            if (Math.abs(newPos.x) > mapLimit) return true;
+            if (Math.abs(newPos.z) > mapLimit) return true;
+
+            for (let i = 0; i < collisionObjects.length; i++) {
+                const b = collisionObjects[i];
+                if (newPos.x + player.collisionRadius > b.minX &&
+                    newPos.x - player.collisionRadius < b.maxX &&
+                    newPos.z + player.collisionRadius > b.minZ &&
+                    newPos.z - player.collisionRadius < b.maxZ) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Busca el faro de evaluación más cercano
+        function updateInteractionPrompt() {
+            nearestBuildingIndex = null;
+            let minDistance = 2.8;
+
+            spotLightBeacons.forEach((beacon) => {
+                const bData = buildingsData[beacon.dataIndex];
+                if (!bData.inspected) {
+                    const dist = player.position.distanceTo(beacon.group.position);
+                    if (dist < minDistance) {
+                        minDistance = dist;
+                        nearestBuildingIndex = beacon.dataIndex;
+                    }
+                }
+            });
+
+            const prompt = document.getElementById('interaction-prompt');
+            const crosshair = document.getElementById('crosshair');
+
+            if (nearestBuildingIndex !== null && activeBuildingIndex === null) {
+                const b = buildingsData[nearestBuildingIndex];
+                document.getElementById('interaction-text').innerText = `Examinar: ${b.spotTag}`;
+                prompt.classList.remove('hidden');
+                if (!isMobile) crosshair.classList.add('active');
+            } else {
+                prompt.classList.add('hidden');
+                if (!isMobile) crosshair.classList.remove('active');
+            }
+        }
+
+        function triggerInteraction() {
+            if (nearestBuildingIndex !== null && activeBuildingIndex === null && gameStarted) {
+                openInspectionModal(nearestBuildingIndex);
+            }
+        }
+
+        function toggleFlashlight() {
+            if (flashlight) {
+                flashlight.visible = !flashlight.visible;
+                const active = flashlight.visible;
+                document.getElementById('hud-flashlight-btn').className = active ? 
+                    "bg-yellow-500 hover:bg-yellow-600 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow text-slate-950" : 
+                    "bg-slate-900/90 border border-slate-700/60 hover:bg-slate-800 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow text-white";
+                document.getElementById('flashlight-text').innerText = active ? "Linterna: ON" : "Linterna: OFF";
+            }
+        }
+
+        function toggleAudio() {
+            initAudio();
+            if (audioCtx) {
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                isAudioOn = !isAudioOn;
+                if (rumblerNode && alarmNode) {
+                    rumblerNode.gain.setValueAtTime(isAudioOn ? 0.2 : 0, audioCtx.currentTime);
+                    alarmNode.gain.setValueAtTime(isAudioOn ? 0.02 : 0, audioCtx.currentTime);
+                }
+                updateAudioHUD();
+            }
+        }
+
+        function updateAudioHUD() {
+            document.getElementById('hud-audio-btn').className = isAudioOn ? 
+                "bg-red-600 hover:bg-red-700 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow text-white" : 
+                "bg-slate-900/90 border border-slate-700/60 hover:bg-slate-800 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow text-white";
+            document.getElementById('audio-text').innerText = isAudioOn ? "Audio: ON" : "Audio: OFF";
+            document.getElementById('audio-icon').innerText = isAudioOn ? "🔊" : "🔇";
+        }
+
+        document.getElementById('hud-flashlight-btn').addEventListener('click', toggleFlashlight);
+        document.getElementById('hud-audio-btn').addEventListener('click', toggleAudio);
+        if (isMobile) {
+            document.getElementById('mobile-flashlight-btn').addEventListener('click', toggleFlashlight);
+        }
+
+        function openInspectionModal(index) {
+            activeBuildingIndex = index;
+            const b = buildingsData[index];
+
+            if (document.pointerLockElement === canvasContainer) {
+                document.exitPointerLock();
+            }
+
+            document.getElementById('inspect-icon').innerText = b.icon;
+            document.getElementById('inspect-title').innerText = b.name;
+            document.getElementById('inspect-subtitle').innerText = b.spotTag;
+
+            document.getElementById('atc20-form').reset();
+            document.getElementById('val-columnas').innerText = '0%';
+            document.getElementById('val-vigas').innerText = '0%';
+            document.getElementById('val-mamposteria').innerText = '0%';
+
+            document.getElementById('inspection-modal').classList.remove('hidden');
+        }
+
+        document.getElementById('close-modal-btn').addEventListener('click', () => {
+            closeInspectionModal();
+        });
+
+        function closeInspectionModal() {
+            document.getElementById('inspection-modal').classList.add('hidden');
+            activeBuildingIndex = null;
+        }
+
+        document.getElementById('atc20-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (activeBuildingIndex === null) return;
+
+            const b = buildingsData[activeBuildingIndex];
+            const formData = new FormData(e.target);
+
+            const colapso = formData.get('colapso');
+            const inclinacion = formData.get('inclinacion');
+            const danioColumnas = parseInt(formData.get('danio_columnas'));
+            const danioVigas = parseInt(formData.get('danio_vigas'));
+            const danioMamposteria = parseInt(formData.get('danio_mamposteria'));
+            const riesgoSevero = formData.get('riesgo_severo');
+            const notas = formData.get('notas');
+
+            // Criterios lógicos de evaluación de la ATC-20
+            let calculadoPlacard = 'verde';
+
+            if (colapso === 'si' || inclinacion === 'si' || danioColumnas >= 35 || danioVigas >= 45 || riesgoSevero === 'si') {
+                calculadoPlacard = 'rojo';
+            } else if (danioColumnas >= 15 || danioVigas >= 20 || danioMamposteria >= 30) {
+                calculadoPlacard = 'amarillo';
+            }
+
+            b.inspected = true;
+            b.userPlacard = calculadoPlacard;
+            b.notes = notas;
+            inspectedCount++;
+
+            // Ocultar Faro del mapa
+            const beaconObj = spotLightBeacons.find(x => x.dataIndex === activeBuildingIndex);
+            if (beaconObj) {
+                beaconObj.group.visible = false;
+            }
+
+            // Actualizar placard físico 3D
+            const placard = placardPlanes[b.name];
+            if (placard) {
+                const canvas = document.createElement('canvas');
+                canvas.width = 128;
+                canvas.height = 96;
+                const ctx = canvas.getContext('2d');
+                
+                if (calculadoPlacard === 'verde') ctx.fillStyle = '#10b981';
+                else if (calculadoPlacard === 'amarillo') ctx.fillStyle = '#f59e0b';
+                else ctx.fillStyle = '#ef4444';
+
+                ctx.fillRect(0, 0, 128, 96);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 4;
+                ctx.strokeRect(4, 4, 120, 88);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 16px sans-serif';
+                ctx.fillText("ATC-20", 35, 28);
+                ctx.font = 'bold 11px sans-serif';
+                
+                let tagText = "INHABITABLE";
+                if (calculadoPlacard === 'verde') tagText = "HABITABLE";
+                else if (calculadoPlacard === 'amarillo') tagText = "USO RESTRINGIDO";
+                ctx.fillText(tagText, calculadoPlacard === 'amarillo' ? 8 : 22, 55);
+
+                const newTex = new THREE.CanvasTexture(canvas);
+                placard.material.map = newTex;
+                placard.material.needsUpdate = true;
+                placard.visible = true; 
+            }
+
+            updateHUD();
+            closeInspectionModal();
+
+            // SI SE COMPLETARON LAS 6 EVALUACIONES, SE ACTIVA LA SALIDA DE EVACUACIÓN
+            if (inspectedCount >= buildingsData.length) {
+                activateEvacuationZone();
+                setTimeout(() => {
+                    const notice = document.createElement('div');
+                    notice.className = "absolute top-44 left-1/2 -translate-x-1/2 bg-emerald-950 border border-emerald-500 text-emerald-400 font-extrabold px-6 py-3 rounded-lg shadow-2xl z-30 animate-bounce text-xs uppercase tracking-widest text-center max-w-sm";
+                    notice.innerHTML = "🚨 ¡Evaluaciones Completas!<br><span class='text-white font-normal text-[10px] lowercase'>Camina hacia la zona de evacuación (Luces Intermitentes al fondo de la calle) para salir ordenadamente.</span>";
+                    document.body.appendChild(notice);
+                    setTimeout(() => notice.remove(), 7000);
+                }, 500);
+            }
+        });
+
+        function selectAndMoveToBuilding(index) {
+            if (activeBuildingIndex !== null || !gameStarted) return;
+            const b = buildingsData[index];
+            
+            // Iniciar movimiento automático por el canal de waypoints seguros
+            startAutoMove(new THREE.Vector3(b.inspectSpot.x, player.position.y, b.inspectSpot.z));
+        }
+
+        window.selectAndMoveToBuilding = selectAndMoveToBuilding;
+
+        function updateHUD() {
+            document.getElementById('inspected-ratio').innerText = `${inspectedCount} / ${buildingsData.length}`;
+            const pct = (inspectedCount / buildingsData.length) * 100;
+            document.getElementById('progress-bar').style.width = `${pct}%`;
+
+            const listContainer = document.getElementById('building-list');
+            listContainer.innerHTML = '';
+
+            buildingsData.forEach((b, index) => {
+                let badgeHTML = `<span class="text-[9px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-extrabold uppercase">Pendiente</span>`;
+                let borderClass = 'border-slate-800';
+
+                if (b.inspected) {
+                    if (b.userPlacard === 'verde') {
+                        badgeHTML = `<span class="text-[9px] bg-emerald-950/80 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded font-extrabold">🟢 VERDE</span>`;
+                        borderClass = 'border-emerald-500/40';
+                    } else if (b.userPlacard === 'amarillo') {
+                        badgeHTML = `<span class="text-[9px] bg-amber-950/80 text-amber-400 border border-amber-500/30 px-2 py-0.5 rounded font-extrabold">🟡 AMARILLO</span>`;
+                        borderClass = 'border-amber-500/40';
+                    } else {
+                        badgeHTML = `<span class="text-[9px] bg-red-950/80 text-red-400 border border-red-500/30 px-2 py-0.5 rounded font-extrabold">🔴 ROJO</span>`;
+                        borderClass = 'border-red-500/40';
+                    }
+                }
+
+                const item = document.createElement('div');
+                item.className = `p-2 bg-slate-900/60 border rounded-lg flex items-center justify-between gap-3 ${borderClass} cursor-pointer hover:bg-slate-800 hover:border-slate-600 transition duration-300`;
+                item.setAttribute('onclick', `selectAndMoveToBuilding(${index})`);
+                item.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <span class="text-base">${b.icon}</span>
+                        <div class="leading-tight">
+                            <span class="text-[11px] font-bold text-slate-100 block max-w-[130px] truncate">${b.name}</span>
+                            <span class="text-[9px] text-slate-400">${b.isHollow ? 'Interior Transitable' : 'Exterior'}</span>
+                        </div>
+                    </div>
+                    <div>${badgeHTML}</div>
+                `;
+                listContainer.appendChild(item);
+            });
+
+            // Dibujar el minimapa
+            drawMinimap();
+        }
+
+        function drawMinimap() {
+            const canvas = document.getElementById('minimap-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+
+            // Limpiar fondo
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, w, h);
+
+            function mapCoords(coordX, coordZ) {
+                const mx = ((coordX + 50) / 100) * (w - 20) + 10;
+                const mz = ((coordZ + 50) / 100) * (h - 20) + 10;
+                return { x: mx, y: mz };
+            }
+
+            // Dibujar líneas de calle / Trazado de manzana
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(w/2, 10);
+            ctx.lineTo(w/2, h - 10);
+            ctx.stroke();
+
+            // RUTA DE EVALUACIÓN RECOMENDADA (Línea discontinua amarilla)
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            const routePoints = [
+                {x: 0, z: 42},    // Inicio
+                {x: 30, z: 25},   // Casa
+                {x: 32, z: -5},   // Panadería
+                {x: 18, z: -28},  // Liceo
+                {x: -2, z: -35},  // Alcaldía
+                {x: -30, z: -25}, // Hospital
+                {x: -32, z: 22},  // Res Paraguaná
+                {x: 0, z: 50}     // Zona de Evacuación Final
+            ];
+            routePoints.forEach((pt, i) => {
+                const c = mapCoords(pt.x, pt.z);
+                if (i === 0) ctx.moveTo(c.x, c.y);
+                else ctx.lineTo(c.x, c.y);
+            });
+            ctx.stroke();
+            ctx.setLineDash([]); // Resetear discontinuidad
+
+            // Dibujar Edificaciones
+            buildingsData.forEach(b => {
+                const c = mapCoords(b.x, b.z);
+                
+                let col = '#475569'; // Pendiente (Slate)
+                if (b.inspected) {
+                    if (b.userPlacard === 'verde') col = '#10b981';
+                    else if (b.userPlacard === 'amarillo') col = '#f59e0b';
+                    else col = '#ef4444';
+                }
+
+                ctx.fillStyle = col;
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, 4.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            });
+
+            // Dibujar Zona de Evacuación
+            if (evacZone.active) {
+                const cEvac = mapCoords(evacZone.position.x, evacZone.position.z);
+                const pulse = 4 + Math.sin(Date.now() * 0.006) * 2;
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(cEvac.x, cEvac.y, pulse, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            // Dibujar Posición del Inspector
+            const p = mapCoords(player.position.x, player.position.z);
+            
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(-cameraRotation.yaw + Math.PI); 
+
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.moveTo(0, -6); // Punta hacia adelante
+            ctx.lineTo(-4, 4);
+            ctx.lineTo(4, 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function showFinalReport() {
+            if (document.pointerLockElement === canvasContainer) {
+                document.exitPointerLock();
+            }
+
+            let verdes = 0, amarillos = 0, rojos = 0;
+            let fallasEvaluacion = 0;
+
+            const detailsContainer = document.getElementById('report-details');
+            detailsContainer.innerHTML = '';
+
+            buildingsData.forEach((b) => {
+                if (b.userPlacard === 'verde') verdes++;
+                else if (b.userPlacard === 'amarillo') amarillos++;
+                else rojos++;
+
+                let evaluacionStatus = "✅ Diagnóstico Preciso";
+                if (b.userPlacard !== b.expectedPlacard) {
+                    evaluacionStatus = `❌ Desvío (Esperado: ${b.expectedPlacard.toUpperCase()})`;
+                    fallasEvaluacion++;
+                }
+
+                const dItem = document.createElement('div');
+                dItem.className = 'flex flex-col gap-0.5 py-1.5 border-b border-slate-800 last:border-b-0';
+                dItem.innerHTML = `
+                    <div class="flex justify-between">
+                        <span class="text-slate-300 font-bold">${b.name}</span>
+                        <span class="${evaluacionStatus.includes('✅') ? 'text-emerald-400' : 'text-amber-400'}">${evaluacionStatus}</span>
+                    </div>
+                    <div class="text-[9px] text-slate-400">Placard Inspector: <strong class="text-white">${b.userPlacard.toUpperCase()}</strong></div>
+                `;
+                detailsContainer.appendChild(dItem);
+            });
+
+            document.getElementById('total-verde').innerText = verdes;
+            document.getElementById('total-amarillo').innerText = amarillos;
+            document.getElementById('total-rojo').innerText = rojos;
+
+            let perfText = "";
+            if (fallasEvaluacion === 0) {
+                perfText = "¡Excelente evaluación forense! Su criterio técnico sobre las estructuras agrietadas internas y desplomes fue impecable, coincidiendo al 100% con los análisis sismológicos oficiales de la ATC-20. Excelente profesionalismo.";
+            } else if (fallasEvaluacion <= 2) {
+                perfText = "Buen desempeño técnico. Logró mitigar los peligros más críticos entrando a los vestíbulos y aulas del liceo, aunque algunos criterios en elementos intermedios de mampostería ameritan revisión técnica de soporte.";
+            } else {
+                perfText = "Evaluación con inconsistencias graves. Catalogar erróneamente un edificio de peligro de colapso (como el hospital con desplome) como verde o amarillo puede ocasionar tragedias humanas devastadoras. Se requiere re-instrucción.";
+            }
+
+            document.getElementById('performance-text').innerText = perfText;
+            document.getElementById('report-modal').classList.remove('hidden');
+        }
+
+        const joystick = document.getElementById('joystick');
+        const joystickHandle = document.getElementById('joystick-handle');
+        const mobileTouchpad = document.getElementById('mobile-touchpad');
+        const mobileActionBtn = document.getElementById('mobile-action-btn');
+        
+        let joystickInput = { x: 0, y: 0 };
+        let joystickActive = false;
+        let touchpadActive = false;
+        let prevTouchX = 0, prevTouchY = 0;
+
+        joystick.addEventListener('touchstart', (e) => {
+            joystickActive = true;
+            updateJoystick(e.targetTouches[0]);
+            initAudio();
+        }, { passive: true });
+
+        window.addEventListener('touchmove', (e) => {
+            if (joystickActive) {
+                for(let i=0; i<e.touches.length; i++) {
+                    if(e.touches[i].target === joystick || joystick.contains(e.touches[i].target)) {
+                        updateJoystick(e.touches[i]);
+                        break;
+                    }
+                }
+            }
+        }, { passive: true });
+
+        window.addEventListener('touchend', () => {
+            if (joystickActive) {
+                joystickActive = false;
+                joystickInput = { x: 0, y: 0 };
+                joystickHandle.style.left = '50%';
+                joystickHandle.style.top = '50%';
+            }
+        });
+
+        function updateJoystick(touchEvent) {
+            const rect = joystick.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            let dx = touchEvent.clientX - centerX;
+            let dy = touchEvent.clientY - centerY;
+            const distance = Math.sqrt(dx*dx + dy*dy);
+            const maxRadius = rect.width / 2;
+
+            if (distance > maxRadius) {
+                dx = (dx / distance) * maxRadius;
+                dy = (dy / distance) * maxRadius;
+            }
+
+            joystickHandle.style.left = `calc(50% + ${dx}px)`;
+            joystickHandle.style.top = `calc(50% + ${dy}px)`;
+
+            joystickInput.x = dx / maxRadius;
+            joystickInput.y = dy / maxRadius;
+        }
+
+        mobileTouchpad.addEventListener('touchstart', (e) => {
+            touchpadActive = true;
+            prevTouchX = e.targetTouches[0].clientX;
+            prevTouchY = e.targetTouches[0].clientY;
+        }, { passive: true });
+
+        mobileTouchpad.addEventListener('touchmove', (e) => {
+            if (touchpadActive) {
+                const touchEvent = e.targetTouches[0];
+                const dx = touchEvent.clientX - prevTouchX;
+                const dy = touchEvent.clientY - prevTouchY;
+
+                cameraRotation.yaw -= dx * 0.005;
+                cameraRotation.pitch -= dy * 0.005;
+                cameraRotation.pitch = Math.max(-Math.PI / 2.3, Math.min(Math.PI / 2.3, cameraRotation.pitch));
+
+                prevTouchX = touchEvent.clientX;
+                prevTouchY = touchEvent.clientY;
+            }
+        }, { passive: true });
+
+        mobileTouchpad.addEventListener('touchend', () => { touchpadActive = false; });
+        mobileActionBtn.addEventListener('click', triggerInteraction);
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+
+            // Parpadeo de balizas de la ambulancia si está la zona de evacuación activa
+            if (evacZone.beacons && evacZone.beacons.length > 0) {
+                const t = clock.getElapsedTime() * 8.0;
+                const stateL = Math.sin(t) > 0;
+                const stateR = Math.sin(t + Math.PI) > 0;
+                evacZone.beacons[0].intensity = stateL ? 6 : 0.1;
+                evacZone.beacons[1].intensity = stateR ? 6 : 0.1;
+            }
+
+            // Animación del faro holográfico verde de evacuación
+            if (evacBeaconGroup) {
+                evacBeaconGroup.children[1].rotation.y += delta * 0.5; 
+                const wave = 1.0 + Math.sin(clock.getElapsedTime() * 3) * 0.1;
+                evacBeaconGroup.children[2].scale.set(wave, wave, 1);  
+            }
+
+            // Parpadeo suave de los faros de inspección en el mapa
+            spotLightBeacons.forEach((beacon) => {
+                if (beacon.group.visible) {
+                    const scale = 1.0 + Math.sin(clock.getElapsedTime() * 4.5) * 0.15;
+                    beacon.group.children[0].scale.set(scale, scale, 1); 
+                }
+            });
+
+            // Animación de polvo ambiental
+            if (dustParticles) {
+                const posAttr = dustParticles.geometry.attributes.position;
+                for (let i = 0; i < posAttr.count; i++) {
+                    let py = posAttr.getY(i);
+                    py -= delta * 0.18;
+                    if (py < 0) py = 15;
+                    posAttr.setY(i, py);
+                    
+                    let px = posAttr.getX(i);
+                    px += Math.sin(clock.getElapsedTime() + i) * delta * 0.05;
+                    posAttr.setX(i, px);
+                }
+                posAttr.needsUpdate = true;
+            }
+
+            if (gameStarted && activeBuildingIndex === null) {
+                const moveVector = new THREE.Vector3();
+
+                // LÓGICA DE DESPLAZAMIENTO AUTOMÁTICO SEGURA POR WAYPOINTS
+                if (isMovingToTarget && waypointPath.length > 0) {
+                    const targetWaypoint = waypointPath[currentWaypointIndex];
+                    const dirToTarget = new THREE.Vector3().subVectors(targetWaypoint, player.position);
+                    dirToTarget.y = 0; // Mantener movimiento en plano horizontal
+                    const distToTarget = dirToTarget.length();
+
+                    if (distToTarget > 0.6) {
+                        dirToTarget.normalize();
+                        moveVector.copy(dirToTarget);
+
+                        // Giro natural de cámara hacia la dirección de avance
+                        const targetYaw = Math.atan2(-dirToTarget.x, -dirToTarget.z);
+                        let diff = targetYaw - cameraRotation.yaw;
+                        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+                        cameraRotation.yaw += diff * 0.08;
+                    } else {
+                        // Waypoint alcanzado, avanzar al siguiente hito de la ruta
+                        currentWaypointIndex++;
+                        if (currentWaypointIndex >= waypointPath.length) {
+                            isMovingToTarget = false;
+                            waypointPath = [];
+                        }
+                    }
+                } else {
+                    // Entrada manual de teclado
+                    if (keys.w) moveVector.z -= 1;
+                    if (keys.s) moveVector.z += 1;
+                    if (keys.a) moveVector.x -= 1;
+                    if (keys.d) moveVector.x += 1;
+
+                    // Entrada manual de joystick móvil
+                    if (isMobile) {
+                        moveVector.x += joystickInput.x;
+                        moveVector.z += joystickInput.y;
+                    }
+                }
+
+                moveVector.normalize();
+
+                // Si es movimiento de teclado/móvil, orientarlo a la mirada de la cámara
+                if (!isMovingToTarget) {
+                    const cameraYawMatrix = new THREE.Matrix4().makeRotationY(cameraRotation.yaw);
+                    moveVector.applyMatrix4(cameraYawMatrix);
+                }
+
+                const frameSpeed = player.speed * delta;
+                const nextPos = player.position.clone().addScaledVector(moveVector, frameSpeed);
+
+                // Comprobar colisiones con deslizamiento fluido
+                if (!checkCollisions(nextPos)) {
+                    player.position.copy(nextPos);
+                } else {
+                    // Deslizamiento lateral
+                    const nextPosX = player.position.clone();
+                    nextPosX.x += moveVector.x * frameSpeed;
+                    if (!checkCollisions(nextPosX)) {
+                        player.position.x = nextPosX.x;
+                    } else {
+                        const nextPosZ = player.position.clone();
+                        nextPosZ.z += moveVector.z * frameSpeed;
+                        if (!checkCollisions(nextPosZ)) {
+                            player.position.z = nextPosZ.z;
+                        }
+                    }
+                    isMovingToTarget = false; // Detener auto-recorrido si colisiona manualmente
+                }
+
+                player.position.y = 1.8; // Altura de los ojos
+
+                // Rotar cámara de forma suave
+                const targetRotation = new THREE.Quaternion().setFromEuler(
+                    new THREE.Euler(cameraRotation.pitch, cameraRotation.yaw, 0, 'YXZ')
+                );
+                camera.quaternion.slerp(targetRotation, 0.22);
+                camera.position.copy(player.position);
+
+                // Mantener linterna alineada con los ojos
+                if (flashlight && flashlight.visible) {
+                    flashlight.position.copy(camera.position);
+                    const lookDirection = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                    flashLightTarget.position.copy(camera.position).add(lookDirection);
+                }
+
+                // Actualizar prompts
+                updateInteractionPrompt();
+
+                // Verificar entrada de salida en zona de evacuación activa
+                if (evacZone.active) {
+                    const distToEvac = player.position.distanceTo(evacZone.position);
+                    if (distToEvac < evacZone.radius) {
+                        evacZone.active = false; 
+                        showFinalReport();
+                    }
+                }
+
+                // Renderizar minimapa en tiempo real
+                drawMinimap();
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        document.getElementById('start-btn').addEventListener('click', () => {
+            document.getElementById('intro-modal').classList.add('hidden');
+            gameStarted = true;
+            updateHUD();
+            initAudio(); 
+            if (!isMobile) {
+                canvasContainer.requestPointerLock();
+            }
+        });
+
+        document.getElementById('restart-btn').addEventListener('click', () => {
+            location.reload();
+        });
+
+        window.onload = function() {
+            checkMobile();
+            initScene();
+            updateHUD();
+            animate();
+        };
+    </script>
+</body>
+</html>
